@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DHL RPA | Secure Portal</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+</head>
+
+<body>
+
+    <div id="app">
+        <div v-if="!isAuthenticated" class="login-screen">
+            <div class="login-box">
+                <div class="dhl-logo-login">DHL</div>
+                <h2>Staff Portal Login</h2>
+                <form @submit.prevent="handleLogin">
+                    <div class="input-group">
+                        <label>Employee ID</label>
+                        <input type="text" v-model="loginForm.id" placeholder="e.g. DHL_8829" required>
+                    </div>
+                    <div class="input-group">
+                        <label>Password</label>
+                        <input type="password" v-model="loginForm.password" required>
+                    </div>
+                    <p v-if="loginError" class="error-msg">Invalid Credentials</p>
+                    <button type="submit" class="login-btn">Secure Login</button>
+                </form>
+            </div>
+        </div>
+
+        <div v-else class="dashboard-container">
+            <aside class="sidebar">
+                <div class="logo">
+                    <span class="dhl-italic">DHL</span> <span class="sub-logo">RPA Hub</span>
+                </div>
+                <nav>
+                    <ul>
+                        <li :class="{ active: filter === 'All' }" @click="filter = 'All'">All Incidents</li>
+                        <li :class="{ active: filter === 'Finance' }" @click="filter = 'Finance'">Finance</li>
+                        <li :class="{ active: filter === 'Operations' }" @click="filter = 'Operations'">Operations</li>
+                    </ul>
+                </nav>
+                <button @click="logout" class="logout-btn">Logout</button>
+            </aside>
+
+            <main class="content">
+                <header>
+                    <div class="header-left">
+                        <h1>Incident Resolution Portal</h1>
+                        <div class="search-bar">
+                            <input type="text" v-model="searchQuery" placeholder="Search Shipment ID or Keywords...">
+                        </div>
+                    </div>
+                    <div class="stats">
+                        <div class="stat-card">Total: {{ filteredIncidents.length }}</div>
+                        <div class="stat-card high-priority">High Priority: {{ highPriorityCount }}</div>
+                    </div>
+                </header>
+
+                <div class="upload-section">
+                    <div class="upload-card">
+                        <h3>Batch Ingestion Portal</h3>
+                        <p>Drag and drop incident logs (.txt / .csv) to trigger RPA processing.</p>
+                        <input type="file" @change="handleFileUpload" multiple id="fileInput" hidden>
+                        <label for="fileInput" class="btn-upload">Select Files to Process</label>
+                        
+                        <div v-if="isUploading" class="upload-progress">
+                            <div class="progress-bar" :style="{ width: uploadProgress + '%' }"></div>
+                            <span>Processing Batch: {{ uploadProgress }}%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <section class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Shipment ID</th>
+                                <th>Department</th>
+                                <th>Priority</th>
+                                <th>Summary</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(item, index) in filteredIncidents" :key="index">
+                                <td><strong>{{ item.ShipmentID || 'PENDING' }}</strong></td>
+                                <td><span class="dept-tag">{{ item.Department }}</span></td>
+                                <td><span :class="['priority-badge', item.Priority.toLowerCase()]">{{ item.Priority }}</span></td>
+                                <td class="summary-text">{{ item.Summary }}</td>
+                                <td>
+                                    <button @click="openDetails(item)" class="btn-resolve">View Original</button>
+                                </td>
+                            </tr>
+                            <tr v-if="filteredIncidents.length === 0">
+                                <td colspan="4" style="text-align:center; padding:40px; color:#999;">No matching records found.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </section>
+            </main>
+        </div>
+        <div v-if="selectedIncident" class="modal-overlay" @click.self="closeDetails">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3>Original Incident Log: {{ selectedIncident.ShipmentID || 'Unidentified' }}</h3>
+                    <button @click="closeDetails" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <label>Extracted Summary:</label>
+                    <p>{{ selectedIncident.Summary }}</p>
+                    <hr>
+                    <label>Original Unstructured Text:</label>
+                    <pre class="raw-text-view">{{ selectedIncident.FullText }}</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="app.js"></script>
+</body>
+</html>
