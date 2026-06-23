@@ -12,12 +12,21 @@ createApp({
         const filter = ref('All');
         const searchQuery = ref('');
 
+        // --- UPLOAD STATE ---
+        const isUploading = ref(false);
+        const uploadProgress = ref(0);
+
+        // --- DETAIL MODAL STATE ---
+        const selectedIncident = ref(null);
+
         // --- AUTH LOGIC ---
         const handleLogin = () => {
             if (loginForm.value.id === 'admin' && loginForm.value.password === 'dhl2026') {
                 isAuthenticated.value = true;
                 loginError.value = false;
-                resetTimer(); // Start the timer as soon as they login
+
+                localStorage.setItem('dhl_admin_token', 'authenticated_session_2026');
+                resetTimer(); 
             } else {
                 loginError.value = true;
             }
@@ -26,7 +35,9 @@ createApp({
         const logout = () => {
             isAuthenticated.value = false;
             loginForm.value = { id: '', password: '' };
-            clearTimeout(logoutTimer); // Stop the timer on logout
+
+            localStorage.removeItem('dhl_admin_token');
+            clearTimeout(logoutTimer); 
         };
 
         // --- INACTIVITY TIMER ---
@@ -36,33 +47,82 @@ createApp({
         const resetTimer = () => {
             if (!isAuthenticated.value) return; 
             
+            if (document.hidden || !document.hasFocus() || isUploading.value) {
+                return; 
+            }
+            
             clearTimeout(logoutTimer);
             logoutTimer = setTimeout(() => {
-                alert("Session expired due to inactivity. Logging out for security.");
-                logout();
+                // DOUBLE CHECK: Make sure focus wasn't just regained after a long file search
+                if (document.hasFocus() && !isUploading.value) {
+                    alert("Session expired due to inactivity. Logging out for security.");
+                    logout();
+                }
             }, inactivityLimit);
         };
 
-        // --- DATA FETCHING ---
+        // --- REAL DATA FETCHING (From SQLite via Backend) ---
         const fetchData = async () => {
             try {
-                const response = await fetch('data/incidents.json');
-                if (!response.ok) throw new Error("File not found");
-                incidents.value = await response.json();
+                const response = await fetch('http://localhost:3000/api/incidents');
+                if (!response.ok) throw new Error("Database endpoint unreachable");
+                
+                const data = await response.json();
+                // Map database underscore fields to match your frontend table keys
+                incidents.value = data.map(item => ({
+                    ShipmentID: item.shipment_id,
+                    Summary: item.summary,
+                    Priority: item.priority,
+                    Department: item.department,
+                    FullText: item.full_text,
+                    Timestamp: item.created_at
+                }));
             } catch (e) { 
-                console.error("RPA Data not ready yet..."); 
+                console.error("Backend offline or connection refused...", e); 
             }
         };
 
-        const selectedIncident = ref(null);
+        // --- REAL BATCH FILE UPLOAD (To Node.js /uploads folder) ---
+        const handleFileUpload = async (event) => {
+            const files = event.target.files;
+            if (files.length === 0) return;
 
-        const openDetails = (incident) => {
-            selectedIncident.value = incident;
+            isUploading.value = true;
+            uploadProgress.value = 20; // Visual start indicator
+
+            // Use FormData object to package binary files over HTTP requests
+            const formData = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                formData.append('files', files[i]);
+            }
+
+            try {
+                uploadProgress.value = 50; // Progress indicator midpoint
+
+                const response = await fetch('http://localhost:3000/api/upload-batch', {
+                    method: 'POST',
+                    body: formData // Sends multi-part boundary stream natively
+                });
+
+                if (!response.ok) throw new Error("Upload processing failure");
+                
+                uploadProgress.value = 100;
+                setTimeout(() => {
+                    isUploading.value = false;
+                    alert(`Successfully uploaded ${files.length} raw logs to server folder. UiPath notified.`);
+                    fetchData(); // Instantly pull empty state or latest records
+                }, 800);
+
+            } catch (error) {
+                console.error("Upload process encountered a fault:", error);
+                alert("Network error: Failed to drop files onto backend server.");
+                isUploading.value = false;
+            }
         };
 
-        const closeDetails = () => {
-            selectedIncident.value = null;
-        };
+        // --- DETAIL MODAL CONTROLS ---
+        const openDetails = (incident) => { selectedIncident.value = incident; };
+        const closeDetails = () => { selectedIncident.value = null; };
 
         // --- COMPUTED PROPERTIES ---
         const filteredIncidents = computed(() => {
@@ -79,41 +139,21 @@ createApp({
             return filteredIncidents.value.filter(i => i.Priority === 'High').length;
         });
 
-        const isUploading = ref(false);
-        const uploadProgress = ref(0);
-
-        const handleFileUpload = (event) => {
-            const files = event.target.files;
-            if (files.length === 0) return;
-
-            isUploading.value = true;
-            uploadProgress.value = 0;
-
-            const interval = setInterval(() => {
-                uploadProgress.value += 10;
-                if (uploadProgress.value >= 100) {
-                    clearInterval(interval);
-                    setTimeout(() => {
-                        isUploading.value = false;
-                        alert(`Successfully uploaded ${files.length} raw files. RPA Robot has been notified.`);
-                        fetchData(); // Refresh the table
-                    }, 5000);
-                }
-            }, 200);
-        };
-
         // --- LIFECYCLE HOOKS ---
         onMounted(() => {
-            // Add listeners
+            const savedToken = localStorage.getItem('dhl_admin_token');
+                if (savedToken === 'authenticated_session_2026') {
+                    isAuthenticated.value = true;
+                }
+
             window.addEventListener('mousemove', resetTimer);
             window.addEventListener('keypress', resetTimer);
             window.addEventListener('click', resetTimer);
+            window.addEventListener('focus', resetTimer);
             
-            // Start the data sync
             fetchData();
-            const syncInterval = setInterval(fetchData, 5000);
+            const syncInterval = setInterval(fetchData, 3000); 
 
-            // Clean up when the app is destroyed
             onUnmounted(() => {
                 window.removeEventListener('mousemove', resetTimer);
                 window.removeEventListener('keypress', resetTimer);
@@ -124,9 +164,9 @@ createApp({
 
         return {
             isAuthenticated, loginForm, loginError, handleLogin, logout,
-            incidents, filter, searchQuery, filteredIncidents, highPriorityCount, 
-            selectedIncident, openDetails, closeDetails, isUploading, uploadProgress,
-            handleFileUpload
+            incidents, filter, searchQuery, filteredIncidents, highPriorityCount,
+            isUploading, uploadProgress, handleFileUpload,
+            selectedIncident, openDetails, closeDetails
         };
     }
 }).mount('#app');
